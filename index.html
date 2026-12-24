@@ -1,0 +1,245 @@
+<title>Resistance</title>
+<meta name="claude:search" content="A pass-the-phone party game of hidden roles for 5 to 10 players, like The Resistance. Deals secret Resistance and Spy roles, runs team votes and secret missions, and keeps a case file of clues plus private notes to help find the spies.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* layout: one phone-width column; action screen, then tabs for case file and notes */
+:root{--bg:#e8ebe6;--panel:#fafbf8;--fg:#17201e;--mute:#55635f;--line:#c3ccc6;--blue:#1d5fa8;--red:#b3362c;--onfill:#fff;
+--disp:'Big Shoulders Display',Impact,sans-serif;--body:'IBM Plex Sans',system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101716;--panel:#19221f;--fg:#e7ede8;--mute:#98a8a2;--line:#33423d;--blue:#6aa9ea;--red:#ef7a6d;--onfill:#0d1312;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101716;--panel:#19221f;--fg:#e7ede8;--mute:#98a8a2;--line:#33423d;--blue:#6aa9ea;--red:#ef7a6d;--onfill:#0d1312;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.5 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:30rem;margin:0 auto;padding-block:16px 40px;display:flex;flex-direction:column;gap:14px}
+h1,h2,h3{font-family:var(--disp);margin:0;line-height:1.05;text-transform:uppercase;letter-spacing:.02em;text-wrap:balance}
+h1{font-size:3.6rem}h2{font-size:2.1rem}h3{font-size:1.35rem}
+p{margin:0}.mute{color:var(--mute);font-size:.9rem}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:var(--panel);border:1.5px solid var(--line);border-radius:6px;padding:11px 14px;cursor:pointer;min-height:46px;touch-action:manipulation}
+button:disabled{opacity:.4;cursor:default}
+button.go{background:var(--fg);border-color:var(--fg);color:var(--bg);font-weight:600}
+button[aria-pressed="true"]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+button.small{min-height:36px;padding:5px 10px;font-size:.85rem}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+input,textarea{width:100%;background:var(--panel);border:1.5px solid var(--line);border-radius:6px;padding:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>.grow{flex:1;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.grid button{overflow-wrap:anywhere}
+.track{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.m{border:1.5px solid var(--line);border-radius:6px;text-align:center;padding:6px 0;font-family:var(--disp);font-size:1.6rem;line-height:1}
+.m small{display:block;font:500 .68rem var(--body);margin-top:3px}
+.m.s{background:var(--blue);border-color:var(--blue);color:var(--onfill)}
+.m.f{background:var(--red);border-color:var(--red);color:var(--onfill)}
+.m.now{border-color:var(--fg);border-width:3px}
+.blue{color:var(--blue)}.red{color:var(--red)}
+.pass{min-height:55vh;justify-content:center;text-align:center;align-items:stretch}
+.name{font-family:var(--disp);font-size:3rem;line-height:1;text-transform:uppercase;overflow-wrap:anywhere}
+.card{min-height:220px;display:flex;flex-direction:column;justify-content:center;gap:8px;border:2px dashed var(--line);border-radius:6px;padding:16px;text-align:center;user-select:none;-webkit-user-select:none}
+.hold{min-height:64px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.sus{border-bottom:1px solid var(--line);padding-bottom:10px;display:flex;flex-direction:column;gap:5px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--red)}
+ul{margin:0;padding-left:18px}
+</style>
+<main id="app"></main>
+<script>
+const SPIES={5:2,6:2,7:3,8:3,9:3,10:4};
+const TEAMS={5:[2,3,2,3,3],6:[2,3,4,3,4],7:[2,3,3,4,4],8:[3,4,4,5,5],9:[3,4,4,5,5],10:[3,4,4,5,5]};
+const KEY='resistance-v1';
+const app=document.getElementById('app');
+let G=null, U={count:5,names:[],tab:'play'};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.roles)G=s}catch(e){}
+const save=()=>{try{G?localStorage.setItem(KEY,JSON.stringify(G)):localStorage.removeItem(KEY)}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const N=()=>G.names.length;
+const nm=i=>esc(G.names[i]);
+const list=a=>a.map(nm).join(', ')||'nobody';
+const need=(n,m)=>(n>=7&&m===3)?2:1;
+function rand(n){const a=new Uint32Array(1),lim=Math.floor(4294967296/n)*n;do{crypto.getRandomValues(a)}while(a[0]>=lim);return a[0]%n}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
+
+function newGame(names){
+  const n=names.length;
+  G={names,roles:shuffle(names.map((_,i)=>i<SPIES[n]?'spy':'res')),phase:'deal',turn:0,leader:rand(n),mission:0,rejects:0,team:[],no:[],cards:[],results:[],log:[],notes:{},winner:null,why:''};
+  U={tab:'play'};save();render();
+}
+
+/* every spy line-up that fits the mission cards seen so far */
+function worlds(log,n,exclude){
+  const out=[],k=SPIES[n],missions=log.filter(e=>e.type==='mission');
+  (function pick(start,set){
+    if(set.length===k){
+      if(!set.includes(exclude)&&missions.every(m=>m.team.filter(i=>set.includes(i)).length>=m.fails))out.push(set.slice());
+      return;
+    }
+    for(let i=start;i<n;i++){set.push(i);pick(i+1,set);set.pop()}
+  })(0,[]);
+  return out;
+}
+
+function clues(i){
+  const votes=G.log.filter(e=>e.type==='vote');
+  let went=0,failed=0,backed=0,opposed=0,led=0;
+  G.log.forEach(e=>{if(e.type!=='mission')return;
+    if(e.team.includes(i)){went++;if(e.fails)failed++}
+    if(e.fails&&e.leader===i)led++;
+    if(e.fails&&!e.no.includes(i))backed++;
+    if(!e.fails&&e.no.includes(i))opposed++;
+  });
+  const offTeam=votes.filter(v=>!v.team.includes(i)&&!v.no.includes(i)&&v.team.length<N()).length;
+  const out=[];
+  if(went)out.push(`Went on ${went} mission${went>1?'s':''}, ${failed} failed`);
+  if(led)out.push(`Led ${led} failed mission${led>1?'s':''}`);
+  if(backed)out.push(`Approved ${backed} team${backed>1?'s':''} that failed`);
+  if(opposed)out.push(`Rejected ${opposed} team${opposed>1?'s':''} that succeeded`);
+  if(offTeam)out.push(`Approved ${offTeam} team${offTeam>1?'s':''} without being on ${offTeam>1?'them':'it'}`);
+  return out;
+}
+
+function suspects(viewer){
+  const w=worlds(G.log,N(),viewer), rows=G.names.map((_,i)=>({i,p:w.length?w.filter(s=>s.includes(i)).length/w.length:0})).filter(r=>r.i!==viewer);
+  rows.sort((a,b)=>b.p-a.p);
+  return `<p class="mute">${w.length} spy line-up${w.length===1?'':'s'} still fit the mission cards${viewer==null?'':', if you are Resistance'}. The bar shows the share that include each player. Votes and behaviour are clues, so they don't change the bar.</p>`+
+  rows.map(r=>`<div class="sus"><div class="row"><b class="grow">${nm(r.i)}</b><span>${r.p===1?'<b class="red">Must be a spy</b>':r.p===0?'<b class="blue">Cannot be a spy</b>':Math.round(r.p*100)+'%'}</span></div><div class="bar"><i style="width:${r.p*100}%"></i></div><p class="mute">${clues(r.i).join(' · ')||'Nothing recorded yet'}</p></div>`).join('');
+}
+
+function history(){
+  if(!G.log.length)return '<p class="mute">Votes and missions will be listed here as you play.</p>';
+  return G.log.slice().reverse().map(e=>e.type==='vote'
+    ?`<div class="sus"><b>Mission ${e.mission+1} vote: ${e.ok?'approved':'rejected'}</b><p class="mute">${nm(e.leader)} proposed ${list(e.team)}<br>Rejected by ${list(e.no)}</p></div>`
+    :`<div class="sus"><b class="${e.fails>=need(N(),e.mission)?'red':'blue'}">Mission ${e.mission+1} ${e.fails>=need(N(),e.mission)?'failed':'succeeded'}, ${e.fails} fail card${e.fails===1?'':'s'}</b><p class="mute">${list(e.team)}</p></div>`).join('');
+}
+
+const track=()=>`<div class="track">${TEAMS[N()].map((s,m)=>{const r=G.results[m];return `<div class="m ${r===true?'s':r===false?'f':m===G.mission&&!G.winner?'now':''}">${r===true?'✓':r===false?'✗':s}<small>${need(N(),m)>1?'2 fails':'M'+(m+1)}</small></div>`}).join('')}</div>`;
+
+const passScreen=(who,label,act)=>`<section class="panel pass"><p>Pass the phone to</p><div class="name">${nm(who)}</div><p class="mute">Everyone else, look away.</p><button class="go" data-a="${act}">${label}</button></section>`;
+
+function roleText(i){
+  const spy=G.roles[i]==='spy', mates=G.names.map((_,j)=>j).filter(j=>j!==i&&G.roles[j]==='spy');
+  return spy?`<h2 class="red">Spy</h2><p>Your fellow spies: <b>${list(mates)}</b></p><p class="mute">Blend in. Make three missions fail.</p>`
+    :`<h2 class="blue">Resistance</h2><p>You don't know who anyone else is.</p><p class="mute">Find the spies. Make three missions succeed.</p>`;
+}
+const holdCard=()=>`<div class="card" id="card" aria-live="polite"><p class="mute">Shield the screen, then press and hold the button.</p></div><button class="hold" id="hold">Hold to see your role</button>`;
+
+function setup(){
+  const n=U.count,s=SPIES[n];
+  return `<h1>Resistance</h1><p class="mute">One phone, secret roles, five missions.</p>
+  <section class="panel"><h3>How many players?</h3><div class="track" style="grid-template-columns:repeat(6,1fr)">${[5,6,7,8,9,10].map(c=>`<button data-a="count" data-v="${c}" aria-pressed="${c===n}">${c}</button>`).join('')}</div>
+  <p><b class="blue">${n-s} Resistance</b> and <b class="red">${s} Spies</b></p>
+  <p class="mute">Team sizes for missions 1 to 5: ${TEAMS[n].join(', ')}.${n>=7?' Mission 4 needs two fail cards to fail.':''}</p></section>
+  <section class="panel"><h3>Who's playing, in seating order?</h3>${Array.from({length:n},(_,i)=>`<input id="p${i}" data-name="${i}" maxlength="16" aria-label="Player ${i+1} name" placeholder="Player ${i+1}" value="${esc(U.names[i]||'')}">`).join('')}
+  <p class="red" id="err"></p><button class="go" data-a="start">Deal the roles</button></section>
+  <section class="panel"><h3>How to play</h3><ul><li>The leader picks a team. Everyone votes on it out loud by a show of hands. A tie rejects it.</li><li>Team members secretly play Success or Fail. Only spies can play Fail.</li><li>Resistance wins with three successful missions. Spies win with three failures, or five rejected teams in a row.</li></ul></section>`;
+}
+
+function play(){
+  const n=N(),p=G.phase;
+  if(p==='deal')return U.open?`<section class="panel pass"><div class="name">${nm(G.turn)}</div>${holdCard()}<button class="go" data-a="dealt" id="next" disabled>Hide and pass on</button></section>`
+    :passScreen(G.turn,`I'm ${nm(G.turn)}`,'open')+`<p class="mute">Player ${G.turn+1} of ${n}</p>`;
+  if(p==='pick'){const size=TEAMS[n][G.mission];return `<section class="panel"><h2>${nm(G.leader)} leads</h2><p>Choose ${size} players for mission ${G.mission+1}.${need(n,G.mission)>1?' This one needs two fails.':''}</p>
+    <div class="grid">${G.names.map((_,i)=>`<button data-a="team" data-v="${i}" aria-pressed="${G.team.includes(i)}">${nm(i)}</button>`).join('')}</div>
+    <p class="mute">Rejected teams in a row: ${G.rejects} of 5</p><button class="go" data-a="propose" ${G.team.length===size?'':'disabled'}>Put team to a vote (${G.team.length}/${size})</button></section>`}
+  if(p==='vote'){const ok=n-G.no.length>G.no.length;return `<section class="panel"><h2>Vote now</h2><p>Team: <b>${list(G.team)}</b></p><p>Count to three and show hands. Then tap everyone who <b>rejected</b>.</p>
+    <div class="grid">${G.names.map((_,i)=>`<button data-a="no" data-v="${i}" aria-pressed="${G.no.includes(i)}">${nm(i)}${G.no.includes(i)?' ✗':''}</button>`).join('')}</div>
+    <button class="go" data-a="count-vote">Record: ${n-G.no.length} approve, ${G.no.length} reject (${ok?'team goes':'rejected'})</button><button data-a="repick">Change the team</button></section>`}
+  if(p==='cards'){const i=G.team[G.turn];if(!U.open)return passScreen(i,`I'm ${nm(i)}`,'open');
+    const spy=G.roles[i]==='spy';return `<section class="panel pass"><div class="name">${nm(i)}</div><p>Play your mission card. Nobody else sees it.</p><div class="grid"><button data-a="card" data-v="0">Success</button><button data-a="card" data-v="1" ${spy?'':'disabled'}>Fail</button></div><p class="mute">Only spies can play Fail.</p></section>`}
+  if(p==='ready')return `<section class="panel pass"><h2>All cards are in</h2><p>Put the phone in the middle.</p><button class="go" data-a="reveal">Reveal mission ${G.mission+1}</button></section>`;
+  if(p==='result'){const e=G.log[G.log.length-1],bad=e.fails>=need(n,e.mission);return `<section class="panel pass"><h2 class="${bad?'red':'blue'}">Mission ${bad?'failed':'succeeded'}</h2><p>${e.team.length-e.fails} success, ${e.fails} fail</p><button class="go" data-a="next">${G.winner?'See who was who':'Next mission'}</button></section>`}
+  return `<section class="panel"><h2 class="${G.winner==='spy'?'red':'blue'}">${G.winner==='spy'?'Spies win':'Resistance wins'}</h2><p>${G.why}</p>${G.names.map((_,i)=>`<div class="row sus"><b class="grow">${nm(i)}</b><span class="${G.roles[i]==='spy'?'red':'blue'}">${G.roles[i]==='spy'?'Spy':'Resistance'}</span></div>`).join('')}
+    <button class="go" data-a="again">Play again, same players</button><button data-a="quit">New players</button></section>`;
+}
+
+function notesTab(){
+  const who=U.who;
+  if(who==null)return `<section class="panel"><h3>Private notes</h3><p class="mute">Tap your own name and keep the screen to yourself. These notes aren't locked, so only open yours.</p><div class="grid">${G.names.map((_,i)=>`<button data-a="who" data-v="${i}">${nm(i)}</button>`).join('')}</div></section>`;
+  const note=G.notes[who]||(G.notes[who]={text:'',marks:{}});
+  return `<section class="panel"><div class="row"><h3 class="grow">${nm(who)}'s notes</h3><button class="small" data-a="close">Close and hide</button></div>
+  ${G.names.map((_,i)=>i===who?'':`<div class="row"><b class="grow">${nm(i)}</b>${['Trust','Unsure','Suspect'].map(m=>`<button class="small" data-a="mark" data-v="${i}:${m}" aria-pressed="${note.marks[i]===m}">${m}</button>`).join('')}</div>`).join('')}
+  <label for="memo">What I noticed</label><textarea id="memo" rows="5" placeholder="Who hesitated? Who pushed for a team?">${esc(note.text)}</textarea></section>
+  <section class="panel"><h3>Your suspect list</h3>${suspects(who)}</section>`;
+}
+
+function render(){
+  if(!G){app.innerHTML=setup();return}
+  if(G.phase==='deal'){app.innerHTML=play();wireHold(G.turn);return}
+  if(U.peek!=null){app.innerHTML=U.peek<0?`<section class="panel"><h3>Check a role again</h3><p class="mute">Tap your own name.</p><div class="grid">${G.names.map((_,i)=>`<button data-a="peek" data-v="${i}">${nm(i)}</button>`).join('')}</div><button data-a="unpeek">Back to the game</button></section>`
+    :`<section class="panel pass"><div class="name">${nm(U.peek)}</div>${holdCard()}<button class="go" data-a="unpeek">Back to the game</button></section>`;if(U.peek>=0)wireHold(U.peek);return}
+  const tab=U.tab;
+  let body;
+  if(tab==='play')body=play();
+  else if(tab==='case')body=`<section class="panel"><h3>Suspects</h3><p class="mute">Public information only. Safe to read together.</p>${suspects(null)}</section><section class="panel"><h3>History</h3>${history()}</section>`;
+  else body=notesTab();
+  app.innerHTML=`${track()}<nav class="tabs">${[['play','Game'],['case','Case file'],['notes','My notes']].map(([k,l])=>`<button class="small" data-a="tab" data-v="${k}" aria-pressed="${tab===k}">${l}</button>`).join('')}</nav>${body}
+  ${tab==='play'&&!G.winner?`<div class="row">${G.phase==='pick'?'<button class="small" data-a="peek" data-v="-1">Check my role</button>':''}<button class="small" data-a="quit">${U.quit?'Tap again to end this game':'End game'}</button></div>`:''}`;
+}
+
+function wireHold(i){
+  const b=document.getElementById('hold');if(!b)return;
+  const c=document.getElementById('card'),blank=c.innerHTML;
+  const show=e=>{e.preventDefault();c.innerHTML=roleText(i);const x=document.getElementById('next');if(x)x.disabled=false};
+  const hide=()=>{c.innerHTML=blank};
+  b.addEventListener('pointerdown',e=>{try{b.setPointerCapture(e.pointerId)}catch(_){}show(e)});
+  ['pointerup','pointercancel','lostpointercapture','blur'].forEach(t=>b.addEventListener(t,hide));
+  b.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat)show(e)});
+  b.addEventListener('keyup',hide);
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+}
+
+function win(side,why){G.winner=side;G.why=why}
+const toggle=(a,v)=>a.includes(v)?a.filter(x=>x!==v):a.concat(v);
+
+app.addEventListener('input',e=>{
+  if(e.target.dataset.name!=null)U.names[+e.target.dataset.name]=e.target.value;
+  if(e.target.id==='memo'){G.notes[U.who].text=e.target.value;save()}
+});
+
+app.addEventListener('click',ev=>{
+  const b=ev.target.closest('[data-a]');if(!b||b.disabled)return;
+  const a=b.dataset.a,v=b.dataset.v,i=+v;
+  if(a!=='quit')U.quit=false;
+  if(a==='count')U.count=i;
+  else if(a==='start'){
+    const names=Array.from({length:U.count},(_,k)=>(U.names[k]||'').trim()||`Player ${k+1}`);
+    if(new Set(names.map(x=>x.toLowerCase())).size<names.length){document.getElementById('err').textContent='Two players have the same name. Change one of them.';return}
+    return newGame(names);
+  }
+  else if(a==='open')U.open=true;
+  else if(a==='dealt'){U.open=false;if(++G.turn>=N())G.phase='pick'}
+  else if(a==='tab'){U.tab=v;U.who=null;U.open=false}
+  else if(a==='who')U.who=i;
+  else if(a==='close')U.who=null;
+  else if(a==='mark'){const [j,m]=v.split(':');const k=G.notes[U.who].marks;k[j]=k[j]===m?null:m}
+  else if(a==='peek')U.peek=i;
+  else if(a==='unpeek')U.peek=null;
+  else if(a==='team'){const t=toggle(G.team,i);if(t.length<=TEAMS[N()][G.mission])G.team=t}
+  else if(a==='propose'){G.phase='vote';G.no=[]}
+  else if(a==='no')G.no=toggle(G.no,i);
+  else if(a==='repick')G.phase='pick';
+  else if(a==='count-vote'){
+    const ok=N()-G.no.length>G.no.length;
+    G.log.push({type:'vote',mission:G.mission,leader:G.leader,team:G.team.slice(),no:G.no.slice(),ok});
+    if(ok){G.phase='cards';G.turn=0;G.cards=[];G.rejects=0;U.open=false}
+    else if(++G.rejects>=5){G.phase='over';win('spy','Five teams were rejected in a row.')}
+    else{G.leader=(G.leader+1)%N();G.team=[];G.phase='pick'}
+  }
+  else if(a==='card'){G.cards.push(i);U.open=false;if(++G.turn>=G.team.length)G.phase='ready'}
+  else if(a==='reveal'){
+    const fails=G.cards.reduce((x,y)=>x+y,0),ok=fails<need(N(),G.mission);
+    G.log.push({type:'mission',mission:G.mission,leader:G.leader,team:G.team.slice(),no:G.no.slice(),fails});
+    G.results.push(ok);G.cards=[];G.phase='result';
+    if(G.results.filter(x=>x).length===3)win('res','Three missions succeeded.');
+    if(G.results.filter(x=>!x).length===3)win('spy','Three missions failed.');
+  }
+  else if(a==='next'){if(G.winner)G.phase='over';else{G.mission++;G.leader=(G.leader+1)%N();G.team=[];G.phase='pick'}}
+  else if(a==='again')return newGame(G.names);
+  else if(a==='quit'){if(!G.winner&&!U.quit){U.quit=true}else{U={count:G.names.length,names:G.names,tab:'play'};G=null}}
+  save();render();
+  if(a!=='team'&&a!=='no'&&a!=='mark'&&a!=='quit')scrollTo(0,0);
+});
+
+/* hide private screens if the phone is locked or the app is switched */
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&G){U.who=null;U.peek=null;U.open=false;render()}});
+render();
+</script>
